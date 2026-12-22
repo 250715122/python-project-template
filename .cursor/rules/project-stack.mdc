@@ -1,21 +1,37 @@
 ---
-description: 项目技术栈与架构约束（FastAPI 全异步、SQLAlchemy 2.0、Loguru、Casdoor、NewAPI 等）
+description: 项目技术栈与架构约束（FastAPI 全异步、SQLAlchemy 2.0、Loguru、可插拔能力等）
 alwaysApply: true
 ---
 
 # 项目约束
 
-Python Web 管理后台脚手架。规划见 `脚手架能力规划.md`，编码规范见 `docs/standards/`。
+Python Web 管理后台**通用脚手架/模板**。规划见 `脚手架能力规划.md`，编码规范见 `docs/standards/`。
 写代码前如与规划文档冲突，先指出冲突，不要自行改变技术选型。
 
-## 技术栈（已确定，不要替换）
+## 通用性原则（最高优先级）
+
+- **不绑定任何在运行的服务**：代码、测试、示例、文档里不写具体地址、库名、账号、密码；
+  一切外部服务只通过环境变量指向，新项目改 `.env` 即可换到另一套服务。
+- **能力分层**：内核（配置、日志、request_id、响应、异常、健康检查）永远在、不依赖外部系统；
+  PostgreSQL 是固定数据库（默认启用，地址可配）；Redis、认证、定时任务、大模型、StarRocks、
+  DolphinScheduler、审计都是**可选能力**，`XXX_ENABLED` 控制，**默认关闭**。
+- **新增外部依赖一律做成 `Capability`**（`app/core/capability.py`），在 `app/capabilities.py`
+  登记：声明 enabled / validate / startup / shutdown / probe。不得在 `lifespan`、`/ready`
+  或路由里直接写死某个外部服务。
+- **启用即校验**：启用但缺配置，必须在 `create_app()` 时报错并提示 `XXX_ENABLED=false`。
+- **抽象只放在真有多种实现处**（如认证的 `AuthProvider`），不为想象中的需求建抽象。
+- **测试默认内核模式**：单元测试不得依赖任何外部服务；集成测试读取 `.env`，缺配置则跳过。
+  测试库名必须含 `test` 且不得等于业务库。
+
+## 技术栈（默认选型，不要擅自替换）
 
 - Python 3.12，依赖用 `uv`（`pyproject.toml` + `uv.lock`），不用 pip / requirements.txt。
 - FastAPI + Pydantic v2 + pydantic-settings；SQLAlchemy 2.0（`Mapped[]`、`select()`、
-  `AsyncSession`）+ PostgreSQL（asyncpg）+ Alembic；Redis；Loguru；APScheduler。
-- 认证：Casdoor（OIDC）+ Redis Session；角色只有 `user` / `admin`，不做 RBAC 表。
-- 大模型：官方 `openai` SDK（`AsyncOpenAI`），经 NewAPI；主用 `deepseek-flash`，备用 `deepseek-v4-pro`。
-- StarRocks 只读（aiomysql）：不写入、不迁移、只用参数化查询。
+  `AsyncSession`）+ PostgreSQL（asyncpg）+ Alembic；Loguru。
+- 可选能力的默认实现：Redis；APScheduler；认证为 `AuthProvider`（本地账号默认，Casdoor OIDC 可选），
+  角色只有 `user` / `admin`，不做 RBAC 表；大模型用官方 `openai` SDK（`AsyncOpenAI`），
+  `base_url` 与模型名全部可配（NewAPI 只是一种取值）；StarRocks 作为通用只读数据源（aiomysql）：
+  不写入、不迁移、只用参数化查询。
 - 前端：Vue 3 + TypeScript + Vite + Element Plus + Pinia。
 
 ## 必须遵守
@@ -24,7 +40,7 @@ Python Web 管理后台脚手架。规划见 `脚手架能力规划.md`，编码
   HTTP 调用用 `httpx.AsyncClient`。
 - 依赖注入用 `Annotated[T, Depends(...)]`，不在参数默认值里写 `Depends(...)`。
 - 日志用 Loguru 延迟格式化：`logger.info("x={}", x)`，不用 f-string；不记录密码、令牌、密钥。
-- 数据库引擎、Redis 连接在 `lifespan` 创建，挂 `app.state`，不写模块级可变全局变量。
+- 数据库引擎、Redis 连接由能力的 `startup` 在 `lifespan` 中创建，挂 `app.state`，不写模块级可变全局变量。
 - 表结构变更只通过 Alembic 迁移，不用 `create_all`；关系字段显式 `selectinload`。
 - 业务表带数据权限的继承 `DataScopeMixin`；管理端接口加 `Depends(require_admin)`。
 - 配置全部来自环境变量，代码里不写真实地址、Client ID、密钥；只提交 `.env.example`。
@@ -33,5 +49,5 @@ Python Web 管理后台脚手架。规划见 `脚手架能力规划.md`，编码
 ## 不要做
 
 - 不引入 Flask、Celery、MySQL 驱动等未在规划中的依赖；确需引入先询问。
-- 不对 Casdoor / NewAPI 请求关闭 TLS 校验（`verify=False`）。
+- 不对 Casdoor / LLM 网关等外部服务请求关闭 TLS 校验（`verify=False`）。
 - 不在仓库根目录放一次性脚本和日志；验证用例放 `tests/`，运维脚本放 `scripts/`。
