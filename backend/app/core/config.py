@@ -1,0 +1,140 @@
+"""应用配置：全部来自环境变量，按功能前缀分组。
+
+代码中不写真实地址、账号与密钥。默认值要么为空，要么是无害的开发值。
+后续阶段新增的分组（``CASDOOR_*``、``LLM_*`` 等）在对应阶段加入。
+"""
+
+from typing import Annotated
+from typing import Literal
+
+from pydantic import BaseModel
+from pydantic import Field
+from pydantic import SecretStr
+from pydantic import field_validator
+from pydantic import model_validator
+from pydantic_settings import BaseSettings
+from pydantic_settings import NoDecode
+from pydantic_settings import SettingsConfigDict
+
+# 从 backend/ 启动时读取上一级的 .env；后者覆盖前者。
+_ENV_FILES = (".env", "../.env")
+_MIN_PROD_SECRET_LENGTH = 32
+
+
+def _group_config(prefix: str) -> SettingsConfigDict:
+    return SettingsConfigDict(
+        env_prefix=prefix,
+        env_file=_ENV_FILES,
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+class AppSettings(BaseSettings):
+    """应用基础配置（``APP_*``）。"""
+
+    model_config = _group_config("APP_")
+
+    env: Literal["dev", "test", "prod"] = "dev"
+    name: str = "python-project-template"
+    secret_key: SecretStr = SecretStr("")
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, value: object) -> object:
+        """支持逗号分隔的字符串，并禁止通配符。"""
+        if isinstance(value, str):
+            value = [item.strip() for item in value.split(",")]
+        if isinstance(value, list):
+            value = [item for item in value if item]
+            if "*" in value:
+                raise ValueError(
+                    "APP_CORS_ORIGINS 不允许使用 *，请列出具体来源"
+                )
+        return value
+
+    @property
+    def is_prod(self) -> bool:
+        """是否生产环境。"""
+        return self.env == "prod"
+
+
+class LogSettings(BaseSettings):
+    """日志配置（``LOG_*``）。"""
+
+    model_config = _group_config("LOG_")
+
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # 为空表示不写文件，只输出到控制台。
+    dir: str = "logs"
+    json_format: bool = Field(default=False, validation_alias="LOG_JSON")
+    retention_days: int = Field(default=30, ge=1)
+
+
+class DatabaseSettings(BaseSettings):
+    """主库 PostgreSQL 配置（``DB_*``）。"""
+
+    model_config = _group_config("DB_")
+
+    host: str = ""
+    port: int = 5432
+    user: str = ""
+    password: SecretStr = SecretStr("")
+    name: str = ""
+    test_name: str = ""
+    pool_size: int = Field(default=10, ge=1)
+    max_overflow: int = Field(default=10, ge=0)
+
+    @field_validator("test_name")
+    @classmethod
+    def _test_name_must_look_like_test(cls, value: str) -> str:
+        """测试库名必须含 test，防止测试误连业务库。"""
+        if value and "test" not in value.lower():
+            raise ValueError("DB_TEST_NAME 必须包含 test，拒绝使用该库名")
+        return value
+
+
+class RedisSettings(BaseSettings):
+    """Redis 配置（``REDIS_*``）。"""
+
+    model_config = _group_config("REDIS_")
+
+    host: str = ""
+    port: int = 6379
+    password: SecretStr = SecretStr("")
+    db: int = Field(default=0, ge=0)
+    test_db: int = Field(default=15, ge=0)
+
+    @model_validator(mode="after")
+    def _test_db_differs(self) -> "RedisSettings":
+        """测试用 DB 编号不得与业务 DB 相同。"""
+        if self.test_db == self.db:
+            raise ValueError("REDIS_TEST_DB 不能与 REDIS_DB 相同")
+        return self
+
+
+class Settings(BaseModel):
+    """全部配置的聚合。"""
+
+    app: AppSettings = Field(default_factory=AppSettings)
+    log: LogSettings = Field(default_factory=LogSettings)
+    db: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    redis: RedisSettings = Field(default_factory=RedisSettings)
+
+    @model_validator(mode="after")
+    def _check_prod(self) -> "Settings":
+        """生产环境必须配置足够长的 APP_SECRET_KEY。"""
+        if self.app.is_prod:
+            secret = self.app.secret_key.get_secret_value()
+            if len(secret) < _MIN_PROD_SECRET_LENGTH:
+                raise ValueError(
+                    "生产环境 APP_SECRET_KEY 至少需要 "
+                    f"{_MIN_PROD_SECRET_LENGTH} 个字符"
+                )
+        return self
+
+
+def load_settings() -> Settings:
+    """从环境变量与 .env 加载配置。"""
+    return Settings()
