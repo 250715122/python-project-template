@@ -1,0 +1,48 @@
+---
+description: Python 代码风格（Google Python Style Guide 要点 + 项目例外），编写或修改 .py 文件时遵守
+globs: **/*.py
+alwaysApply: false
+---
+
+# Python 代码风格
+
+遵循 Google Python Style Guide。完整规则见 `docs/standards/project-conventions.md`，
+原文见 `docs/standards/google-python-style-guide.md`，遇到本文未覆盖的情况再去查。
+
+## 格式
+
+- 行宽严格 80，缩进 4 空格，不用 Tab；超长字符串用括号拼接。
+- 字符串统一双引号；提示词放单独的 `.md` 文件，不写进代码。
+- 命名：模块/函数/变量 `snake_case`，类 `PascalCase`，常量 `UPPER_SNAKE_CASE`，
+  内部成员 `_` 前缀；标识符一律英文。
+- 参数名不以 `_` 开头；用不到的参数命名为 `unused_xxx`（`unused_frame`）。
+- f-string 里不嵌套单引号：先取到局部变量再拼接（`code = body.get("code")`）。
+
+## import
+
+- 每行一个 import，分组：标准库 → 第三方 → 本项目，组内按字典序。
+- 第三方框架可 `from fastapi import APIRouter`；本项目自己的代码只导入模块：
+  `from app.core import config`，使用 `config.settings`，不要 `from app.core.config import settings`。
+
+## 注释与 docstring
+
+- 公开的模块、类、函数必须有 docstring，Google 格式：`Args:` / `Returns:` / `Raises:`。
+- 注释和 docstring 中文、英文均可，同一文件内保持一致；首行以 `。` 或 `.` 结尾
+  （`D415` 不识别中文句号，已在工具配置中忽略，不要为此改英文标点）。
+- TODO 格式：`# TODO: 编号或链接 - 说明`。
+
+## 类型与语法
+
+- 公开函数的参数和返回值都要类型注解；用 `list[str]`、`X | None`，
+  不用 `typing.List` / `Optional`。
+- 不用可变对象做默认参数；判断空用 `if items:`，与 None 比较用 `is None`。
+- 不写裸 `except:`，捕获具体异常；业务校验不用 `assert`。
+- 函数超过约 40 行考虑拆分。
+
+## 抑制 lint
+
+只能针对具体规则并写明原因，不要整体关闭：
+
+```python
+# pylint: disable=unused-argument  # 框架回调要求此签名
+```

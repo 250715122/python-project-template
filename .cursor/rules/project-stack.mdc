@@ -1,0 +1,37 @@
+---
+description: 项目技术栈与架构约束（FastAPI 全异步、SQLAlchemy 2.0、Loguru、Casdoor、NewAPI 等）
+alwaysApply: true
+---
+
+# 项目约束
+
+Python Web 管理后台脚手架。规划见 `脚手架能力规划.md`，编码规范见 `docs/standards/`。
+写代码前如与规划文档冲突，先指出冲突，不要自行改变技术选型。
+
+## 技术栈（已确定，不要替换）
+
+- Python 3.12，依赖用 `uv`（`pyproject.toml` + `uv.lock`），不用 pip / requirements.txt。
+- FastAPI + Pydantic v2 + pydantic-settings；SQLAlchemy 2.0（`Mapped[]`、`select()`、
+  `AsyncSession`）+ PostgreSQL（asyncpg）+ Alembic；Redis；Loguru；APScheduler。
+- 认证：Casdoor（OIDC）+ Redis Session；角色只有 `user` / `admin`，不做 RBAC 表。
+- 大模型：官方 `openai` SDK（`AsyncOpenAI`），经 NewAPI；主用 `deepseek-flash`，备用 `deepseek-v4-pro`。
+- StarRocks 只读（aiomysql）：不写入、不迁移、只用参数化查询。
+- 前端：Vue 3 + TypeScript + Vite + Element Plus + Pinia。
+
+## 必须遵守
+
+- **全异步**：`async def` + 异步驱动；禁止在协程里用 `requests`、同步 DB 驱动、`time.sleep`；
+  HTTP 调用用 `httpx.AsyncClient`。
+- 依赖注入用 `Annotated[T, Depends(...)]`，不在参数默认值里写 `Depends(...)`。
+- 日志用 Loguru 延迟格式化：`logger.info("x={}", x)`，不用 f-string；不记录密码、令牌、密钥。
+- 数据库引擎、Redis 连接在 `lifespan` 创建，挂 `app.state`，不写模块级可变全局变量。
+- 表结构变更只通过 Alembic 迁移，不用 `create_all`；关系字段显式 `selectinload`。
+- 业务表带数据权限的继承 `DataScopeMixin`；管理端接口加 `Depends(require_admin)`。
+- 配置全部来自环境变量，代码里不写真实地址、Client ID、密钥；只提交 `.env.example`。
+- 新增或修改接口时同步补测试（pytest + pytest-asyncio + httpx）。
+
+## 不要做
+
+- 不引入 Flask、Celery、MySQL 驱动等未在规划中的依赖；确需引入先询问。
+- 不对 Casdoor / NewAPI 请求关闭 TLS 校验（`verify=False`）。
+- 不在仓库根目录放一次性脚本和日志；验证用例放 `tests/`，运维脚本放 `scripts/`。
