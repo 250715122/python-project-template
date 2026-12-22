@@ -25,6 +25,7 @@ def _settings(
         redis=config_module.RedisSettings(
             _env_file=None, enabled=redis_enabled
         ),
+        auth=config_module.AuthSettings(_env_file=None, enabled=False),
     )
 
 

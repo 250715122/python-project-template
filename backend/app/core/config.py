@@ -145,6 +145,35 @@ class RedisSettings(BaseSettings):
         return self
 
 
+class AuthSettings(BaseSettings):
+    """认证配置（``AUTH_*`` 与 ``ADMIN_INIT_*``）。
+
+    认证是可选能力，默认关闭。``provider`` 选 ``local`` 时零外部依赖；
+    ``session_backend`` 选 ``redis`` 时需要同时启用 Redis 能力。
+    """
+
+    model_config = _group_config("AUTH_")
+
+    enabled: bool = False
+    provider: Literal["local", "casdoor"] = "local"
+    # memory 仅限单进程开发与测试；多进程、多实例必须用 redis。
+    session_backend: Literal["memory", "redis"] = "memory"
+    # 接入 Casdoor 后，是否仍保留本地账号作为应急入口。
+    local_login_enabled: bool = True
+    session_ttl_seconds: int = Field(default=8 * 3600, ge=60)
+    cookie_name: str = "session_id"
+    # 登录失败锁定：同一账号或同一 IP 连续失败达到次数后锁定一段时间。
+    max_login_failures: int = Field(default=5, ge=1)
+    lock_seconds: int = Field(default=900, ge=1)
+    # 首个管理员：启动时若不存在则创建，首次登录强制改密。
+    admin_init_username: str = Field(
+        default="", validation_alias="ADMIN_INIT_USERNAME"
+    )
+    admin_init_password: SecretStr = Field(
+        default=SecretStr(""), validation_alias="ADMIN_INIT_PASSWORD"
+    )
+
+
 class Settings(BaseModel):
     """全部配置的聚合。"""
 
@@ -152,6 +181,7 @@ class Settings(BaseModel):
     log: LogSettings = Field(default_factory=LogSettings)
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
     redis: RedisSettings = Field(default_factory=RedisSettings)
+    auth: AuthSettings = Field(default_factory=AuthSettings)
 
     @model_validator(mode="after")
     def _check_prod(self) -> "Settings":

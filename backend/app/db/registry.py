@@ -7,7 +7,10 @@ autogenerate 才能发现它。
 import importlib
 
 # 新增模型模块时在此登记。
-_MODEL_MODULES = ("app.modules.system.models",)
+_MODEL_MODULES = (
+    "app.modules.system.models",
+    "app.modules.auth.models",
+)
 
 
 def import_all_models() -> None:
