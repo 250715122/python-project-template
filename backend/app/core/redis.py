@@ -36,7 +36,7 @@ def create_redis(
         异步 Redis 客户端。
     """
     return Redis(
-        host=settings.host or "localhost",
+        host=settings.host,
         port=settings.port,
         password=settings.password.get_secret_value() or None,
         db=settings.db if db is None else db,

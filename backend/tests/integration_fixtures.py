@@ -135,7 +135,9 @@ async def integration_app(
 ) -> AsyncIterator[FastAPI]:
     """连接测试库与测试 Redis 的完整应用（含 lifespan）。"""
     settings = integration_settings.model_copy(deep=True)
+    settings.db.enabled = True
     settings.db.name = migrated_test_db
+    settings.redis.enabled = True
     settings.redis.db = settings.redis.test_db
     settings.log.dir = ""
     app = create_app(settings)

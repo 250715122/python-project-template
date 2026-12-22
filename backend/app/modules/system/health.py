@@ -1,20 +1,23 @@
-"""健康检查：``/health`` 存活，``/ready`` 就绪（探测 DB 与 Redis）。"""
+"""健康检查：``/health`` 存活，``/ready`` 就绪。
+
+``/ready`` 只探测**已启用**的能力；一个能力都没启用时也返回 200，
+这样仅运行内核的模板同样能通过就绪检查。
+"""
 
 import asyncio
-from collections.abc import Coroutine
-from typing import Any
+from collections.abc import Awaitable
+from collections.abc import Callable
 
 from fastapi import APIRouter
+from fastapi import FastAPI
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from loguru import logger
-from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core import capability
 from app.core import context
 from app.core import exceptions
-from app.core import redis as redis_module
 from app.core import response
-from app.db import session as db_session
 
 router = APIRouter(tags=["health"])
 
@@ -29,10 +32,12 @@ async def health() -> response.Resp[dict[str, str]]:
 
 
 async def _probe(
-    name: str, coro: Coroutine[Any, Any, None]
+    app: FastAPI,
+    name: str,
+    probe: Callable[[FastAPI], Awaitable[None]],
 ) -> tuple[str, bool]:
     try:
-        await asyncio.wait_for(coro, _PROBE_TIMEOUT_SECONDS)
+        await asyncio.wait_for(probe(app), _PROBE_TIMEOUT_SECONDS)
     except Exception as exc:  # noqa: BLE001
         # 只记录异常类型，不回显连接串；细节在 DEBUG 才输出。
         logger.warning(
@@ -47,12 +52,14 @@ async def _probe(
 async def ready(
     request: Request,
 ) -> JSONResponse | response.Resp[dict[str, str]]:
-    """就绪检查：DB 与 Redis 都连通才返回 200，否则 503。"""
-    engine: AsyncEngine = request.app.state.db_engine
-    results = await asyncio.gather(
-        _probe("postgres", db_session.check_db(engine)),
-        _probe("redis", redis_module.check_redis(request.app.state.redis)),
-    )
+    """就绪检查：所有已启用的能力都连通才返回 200，否则 503。"""
+    registry: capability.CapabilityRegistry = request.app.state.capabilities
+    probes = [
+        _probe(request.app, cap.name, cap.probe)
+        for cap in registry.enabled()
+        if cap.probe is not None
+    ]
+    results = await asyncio.gather(*probes)
     status = {name: "ok" if good else "down" for name, good in results}
     if all(good for _, good in results):
         return response.ok(status)

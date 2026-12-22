@@ -21,12 +21,16 @@ pytest_plugins = ["tests.integration_fixtures"]
 def make_settings(
     env: str = "test", **app_overrides: Any
 ) -> config_module.Settings:
-    """构造不依赖环境文件的测试配置。"""
+    """构造不依赖环境文件的测试配置。
+
+    默认是“内核模式”：PostgreSQL 与 Redis 都未启用，单元测试不需要
+    任何外部服务。集成测试夹具会自己构造带真实连接信息的配置。
+    """
     return config_module.Settings(
         app=config_module.AppSettings(_env_file=None, env=env, **app_overrides),
         log=config_module.LogSettings(_env_file=None, dir=""),
-        db=config_module.DatabaseSettings(_env_file=None),
-        redis=config_module.RedisSettings(_env_file=None),
+        db=config_module.DatabaseSettings(_env_file=None, enabled=False),
+        redis=config_module.RedisSettings(_env_file=None, enabled=False),
     )
 
 

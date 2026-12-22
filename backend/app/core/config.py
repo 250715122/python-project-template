@@ -78,6 +78,9 @@ class DatabaseSettings(BaseSettings):
 
     model_config = _group_config("DB_")
 
+    # PostgreSQL 是模板固定的数据库，默认开启；仅在只想运行内核
+    # （配置、日志、健康检查）时才关闭。关闭后不创建引擎、不探测。
+    enabled: bool = True
     host: str = ""
     port: int = 5432
     user: str = ""
@@ -122,6 +125,9 @@ class RedisSettings(BaseSettings):
 
     model_config = _group_config("REDIS_")
 
+    # 默认关闭：只有启用了需要 Redis 的能力（会话、限流、分布式锁）
+    # 才需要打开。关闭时不创建连接，也不参与 /ready。
+    enabled: bool = False
     host: str = ""
     port: int = 6379
     password: SecretStr = SecretStr("")

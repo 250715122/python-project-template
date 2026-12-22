@@ -1,7 +1,8 @@
 """应用工厂与 lifespan。
 
-数据库引擎、Redis 连接等资源在 lifespan 中创建并挂到 ``app.state``，
-不使用模块级可变全局变量（阶段 2 起接入）。
+资源（数据库引擎、Redis 连接等）由各个能力在 lifespan 中创建并挂到
+``app.state``，不使用模块级可变全局变量。哪些能力启用由配置决定，
+见 ``app/capabilities.py``。
 """
 
 from collections.abc import AsyncIterator
@@ -11,11 +12,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 
+from app import capabilities
 from app.core import config as config_module
 from app.core import exceptions
 from app.core import logging as app_logging
-from app.core import redis as redis_module
-from app.db import session as db_session
 from app.middleware import http as http_middleware
 from app.modules.system import health
 
@@ -30,8 +30,13 @@ def create_app(
 
     Returns:
         配置好中间件、异常处理器与路由的应用。
+
+    Raises:
+        app.core.capability.CapabilityConfigError: 启用的能力配置不完整。
+            在创建应用时就失败，而不是等到第一个请求。
     """
     settings = settings or config_module.load_settings()
+    registry = capabilities.build_capabilities(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -39,18 +44,11 @@ def create_app(
         logger.info(
             "应用启动: name={} env={}", settings.app.name, settings.app.env
         )
-        app.state.settings = settings
-        # 资源在此创建并挂到 app.state；引擎与 Redis 都是惰性连接，
-        # 依赖暂时不可用时应用仍能启动，由 /ready 反映状态。
-        engine = db_session.create_engine(settings.db)
-        app.state.db_engine = engine
-        app.state.db_session_factory = db_session.create_session_factory(engine)
-        app.state.redis = redis_module.create_redis(settings.redis)
         try:
+            await registry.startup(app)
             yield
         finally:
-            await app.state.redis.aclose()
-            await engine.dispose()
+            await registry.shutdown(app)
             logger.info("应用关闭")
 
     in_prod = settings.app.is_prod
@@ -63,6 +61,7 @@ def create_app(
         openapi_url=None if in_prod else "/openapi.json",
     )
     app.state.settings = settings
+    app.state.capabilities = registry
 
     # add_middleware 后加入的在外层：RequestId 最外，访问日志次之。
     if settings.app.cors_origins:

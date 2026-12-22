@@ -36,6 +36,10 @@ test *args:
 migrate:
     cd {{backend}}; uv run alembic upgrade head
 
+# 按 .env 在目标 PostgreSQL 上创建业务库与测试库（已存在则跳过）
+db-init:
+    cd {{backend}}; uv run python ../scripts/init_db.py
+
 # 生成迁移：just revision "说明"
 revision message:
     cd {{backend}}; uv run alembic revision --autogenerate -m "{{message}}"
