@@ -14,6 +14,9 @@ import pytest
 from app.core import config as config_module
 from app.main import create_app
 
+# 集成测试夹具（需要真实 PostgreSQL / Redis，未配置时自动跳过）。
+pytest_plugins = ["tests.integration_fixtures"]
+
 
 def make_settings(
     env: str = "test", **app_overrides: Any

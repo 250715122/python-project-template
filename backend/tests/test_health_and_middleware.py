@@ -35,12 +35,6 @@ async def test_unsafe_request_id_replaced(
     assert resp.headers["x-request-id"] != too_long
 
 
-async def test_ready_placeholder(client: httpx.AsyncClient) -> None:
-    resp = await client.get("/ready")
-    assert resp.status_code == 200
-    assert resp.json()["data"] == {"status": "ready"}
-
-
 async def test_access_log_has_request_id_and_no_query(
     client: httpx.AsyncClient,
 ) -> None:

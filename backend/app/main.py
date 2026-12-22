@@ -14,6 +14,8 @@ from loguru import logger
 from app.core import config as config_module
 from app.core import exceptions
 from app.core import logging as app_logging
+from app.core import redis as redis_module
+from app.db import session as db_session
 from app.middleware import http as http_middleware
 from app.modules.system import health
 
@@ -38,9 +40,17 @@ def create_app(
             "应用启动: name={} env={}", settings.app.name, settings.app.env
         )
         app.state.settings = settings
+        # 资源在此创建并挂到 app.state；引擎与 Redis 都是惰性连接，
+        # 依赖暂时不可用时应用仍能启动，由 /ready 反映状态。
+        engine = db_session.create_engine(settings.db)
+        app.state.db_engine = engine
+        app.state.db_session_factory = db_session.create_session_factory(engine)
+        app.state.redis = redis_module.create_redis(settings.redis)
         try:
             yield
         finally:
+            await app.state.redis.aclose()
+            await engine.dispose()
             logger.info("应用关闭")
 
     in_prod = settings.app.is_prod

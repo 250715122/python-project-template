@@ -15,6 +15,7 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings
 from pydantic_settings import NoDecode
 from pydantic_settings import SettingsConfigDict
+from sqlalchemy import URL
 
 # 从 backend/ 启动时读取上一级的 .env；后者覆盖前者。
 _ENV_FILES = (".env", "../.env")
@@ -94,6 +95,27 @@ class DatabaseSettings(BaseSettings):
             raise ValueError("DB_TEST_NAME 必须包含 test，拒绝使用该库名")
         return value
 
+    def url(self, database: str | None = None) -> URL:
+        """构造异步连接地址。
+
+        用 ``URL.create`` 而不是拼字符串，密码里的特殊字符无需转义，
+        也不会因为 repr 而泄露（``URL`` 的 repr 会隐藏密码）。
+
+        Args:
+            database: 库名；为空时用 ``DB_NAME``。测试传 ``test_name``。
+
+        Returns:
+            ``postgresql+asyncpg`` 的连接地址。
+        """
+        return URL.create(
+            "postgresql+asyncpg",
+            username=self.user or None,
+            password=self.password.get_secret_value() or None,
+            host=self.host or None,
+            port=self.port,
+            database=(database if database is not None else self.name) or None,
+        )
+
 
 class RedisSettings(BaseSettings):
     """Redis 配置（``REDIS_*``）。"""
@@ -105,6 +127,9 @@ class RedisSettings(BaseSettings):
     password: SecretStr = SecretStr("")
     db: int = Field(default=0, ge=0)
     test_db: int = Field(default=15, ge=0)
+    # 超时要短：/ready 探测不能被一个挂掉的 Redis 长时间拖住。
+    connect_timeout: float = Field(default=3.0, gt=0)
+    socket_timeout: float = Field(default=3.0, gt=0)
 
     @model_validator(mode="after")
     def _test_db_differs(self) -> "RedisSettings":
