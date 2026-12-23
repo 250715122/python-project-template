@@ -10,6 +10,8 @@ import importlib
 _MODEL_MODULES = (
     "app.modules.system.models",
     "app.modules.auth.models",
+    "app.audit.models",
+    "app.llm.models",
 )
 
 

@@ -3,7 +3,7 @@
 安全防线（任一不满足就拒绝运行，而不是静默连到业务库）：
     1. ``DB_TEST_NAME`` 必须配置，且库名含 ``test``（配置层已校验）。
     2. 测试库名不得等于业务库名 ``DB_NAME``。
-    3. ``REDIS_TEST_DB`` 不得等于 ``REDIS_DB``（配置层已校验）。
+    3. ``REDIS_TEST_DB`` 不得等于 ``REDIS_DB``（仅集成测试校验）。
     4. 未配置时，集成测试被跳过，单元测试不受影响。
 
 库结构由 Alembic 迁移创建，不用 ``create_all``；因此迁移本身也被测到。
@@ -46,6 +46,13 @@ def _require_test_db(settings: config_module.Settings) -> str:
     return db.test_name
 
 
+def _require_test_redis(settings: config_module.Settings) -> None:
+    """测试 Redis DB 编号不得与业务 DB 相同。"""
+    redis = settings.redis
+    if redis.test_db == redis.db:
+        pytest.fail("拒绝运行：REDIS_TEST_DB 与 REDIS_DB 相同")
+
+
 @pytest.fixture(scope="session")
 def integration_settings() -> config_module.Settings:
     """通过安全校验的真实配置；校验失败则跳过 / 失败。"""
@@ -53,6 +60,7 @@ def integration_settings() -> config_module.Settings:
     _require_test_db(settings)
     if not settings.redis.host:
         pytest.skip("未配置 REDIS_HOST，跳过集成测试")
+    _require_test_redis(settings)
     return settings
 
 
@@ -139,6 +147,8 @@ async def integration_app(
     settings.db.name = migrated_test_db
     settings.redis.enabled = True
     settings.redis.db = settings.redis.test_db
+    settings.auth.enabled = False
+    settings.llm.enabled = False
     settings.log.dir = ""
     app = create_app(settings)
     async with app.router.lifespan_context(app):

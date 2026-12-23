@@ -80,7 +80,10 @@ async def test_redis_lock_expires(test_redis: Redis) -> None:
 async def test_ready_ok(integration_client: httpx.AsyncClient) -> None:
     resp = await integration_client.get("/ready")
     assert resp.status_code == 200
-    assert resp.json()["data"] == {"postgres": "ok", "redis": "ok"}
+    data = resp.json()["data"]
+    assert data["postgres"] == "ok"
+    assert data["redis"] == "ok"
+    assert data.get("analytics") in {"off", "ok"}
 
 
 async def test_ready_503_when_redis_down(
@@ -99,7 +102,8 @@ async def test_ready_503_when_redis_down(
     body = resp.json()
     assert resp.status_code == 503
     assert body["code"] == 5003
-    assert body["data"] == {"postgres": "ok", "redis": "down"}
+    assert body["data"]["postgres"] == "ok"
+    assert body["data"]["redis"] == "down"
     assert "127.0.0.1" not in resp.text
 
 
@@ -120,7 +124,9 @@ async def test_ready_503_when_db_down(
         integration_app.state.db_engine = good
         await bad.dispose()
     assert down.status_code == 503
-    assert down.json()["data"] == {"postgres": "down", "redis": "ok"}
+    down_data = down.json()["data"]
+    assert down_data["postgres"] == "down"
+    assert down_data["redis"] == "ok"
 
     recovered = await integration_client.get("/ready")
     assert recovered.status_code == 200

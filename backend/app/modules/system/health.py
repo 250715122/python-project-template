@@ -1,7 +1,8 @@
 """健康检查：``/health`` 存活，``/ready`` 就绪。
 
-``/ready`` 只探测**已启用**的能力；一个能力都没启用时也返回 200，
-这样仅运行内核的模板同样能通过就绪检查。
+``/ready`` 只探测**已启用**的能力；未启用但带探测的能力标为
+``off``。全部未启用时也返回 200，这样仅运行内核的模板同样能
+通过就绪检查。``off`` 不视为失败。
 """
 
 import asyncio
@@ -61,6 +62,9 @@ async def ready(
     ]
     results = await asyncio.gather(*probes)
     status = {name: "ok" if good else "down" for name, good in results}
+    for cap in registry.capabilities:
+        if not cap.enabled and cap.probe is not None:
+            status[cap.name] = "off"
     if all(good for _, good in results):
         return response.ok(status)
     return JSONResponse(

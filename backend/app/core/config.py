@@ -1,7 +1,7 @@
 """应用配置：全部来自环境变量，按功能前缀分组。
 
 代码中不写真实地址、账号与密钥。默认值要么为空，要么是无害的开发值。
-后续阶段新增的分组（``CASDOOR_*``、``LLM_*`` 等）在对应阶段加入。
+后续阶段新增的分组在对应阶段加入。
 """
 
 from typing import Annotated
@@ -40,6 +40,8 @@ class AppSettings(BaseSettings):
     name: str = "python-project-template"
     secret_key: SecretStr = SecretStr("")
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # 开发时前端地址，Casdoor 回调成功后跳回这里；留空则跳 ``/``。
+    frontend_url: str = ""
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -125,24 +127,19 @@ class RedisSettings(BaseSettings):
 
     model_config = _group_config("REDIS_")
 
-    # 默认关闭：只有启用了需要 Redis 的能力（会话、限流、分布式锁）
-    # 才需要打开。关闭时不创建连接，也不参与 /ready。
+    # 默认关闭：只有启用了需要 Redis 的能力（会话、限流、分布式锁、
+    # 页面数据热缓存）才需要打开。关闭时不创建连接，也不参与 /ready。
     enabled: bool = False
     host: str = ""
     port: int = 6379
     password: SecretStr = SecretStr("")
     db: int = Field(default=0, ge=0)
     test_db: int = Field(default=15, ge=0)
+    # 页面数据默认过期秒数；0 表示启用 Redis 但不写入热缓存。
+    cache_ttl: int = Field(default=60, ge=0, le=86400)
     # 超时要短：/ready 探测不能被一个挂掉的 Redis 长时间拖住。
     connect_timeout: float = Field(default=3.0, gt=0)
     socket_timeout: float = Field(default=3.0, gt=0)
-
-    @model_validator(mode="after")
-    def _test_db_differs(self) -> "RedisSettings":
-        """测试用 DB 编号不得与业务 DB 相同。"""
-        if self.test_db == self.db:
-            raise ValueError("REDIS_TEST_DB 不能与 REDIS_DB 相同")
-        return self
 
 
 class AuthSettings(BaseSettings):
@@ -174,6 +171,120 @@ class AuthSettings(BaseSettings):
     )
 
 
+class CasdoorSettings(BaseSettings):
+    """Casdoor OIDC 配置（``CASDOOR_*``）。
+
+    仅在 ``AUTH_PROVIDER=casdoor`` 时需要。地址与密钥全部来自环境变量。
+    """
+
+    model_config = _group_config("CASDOOR_")
+
+    endpoint: str = ""
+    client_id: str = ""
+    client_secret: SecretStr = SecretStr("")
+    scopes: str = "openid profile email"
+    # 生产必须显式配置且在 Casdoor 白名单内；开发留空则按请求地址生成。
+    redirect_uri: str = ""
+    # 私有 CA 证书路径；留空使用系统证书。禁止关闭 TLS 校验。
+    ca_bundle: str = ""
+
+
+class AuditSettings(BaseSettings):
+    """审计配置（``AUDIT_*``）。
+
+    保留天数的运行时值存在 ``system_config``；这里只提供首次写入的默认值。
+    """
+
+    model_config = _group_config("AUDIT_")
+
+    retention_days: int = Field(default=7, ge=1, le=365)
+
+
+class SchedulerSettings(BaseSettings):
+    """定时任务配置（``SCHEDULER_*``）。
+
+    定时任务在独立进程运行，不随 Web worker 启动。时间按 UTC 解释，
+    避免部署机器时区不同导致执行时间漂移。
+    """
+
+    model_config = _group_config("SCHEDULER_")
+
+    enabled: bool = False
+    hour: int = Field(default=2, ge=0, le=23)
+    minute: int = Field(default=0, ge=0, le=59)
+    # 每批删除的行数；越小事务越短，但总耗时略增。
+    batch_size: int = Field(default=1000, ge=1, le=100000)
+    # 分布式锁过期时间；任务异常退出后最多阻塞这么久。
+    lock_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
+
+
+class LlmSettings(BaseSettings):
+    """大模型配置（``LLM_*``）。
+
+    可选能力，默认关闭。启用后地址、密钥和主用模型必填。
+    ``base_url`` 指向任意 OpenAI 兼容网关，代码里不写具体厂商地址。
+    """
+
+    model_config = _group_config("LLM_")
+
+    enabled: bool = False
+    base_url: str = ""
+    api_key: SecretStr = SecretStr("")
+    primary_model: str = "deepseek-flash"
+    fallback_model: str = "deepseek-v4-pro"
+    # 开发联调才打开：允许 http 与回环地址。
+    allow_insecure_url: bool = False
+
+
+class AnalyticsSettings(BaseSettings):
+    """只读数据源开关与查询保护（``ANALYTICS_*``）。
+
+    可选能力，默认关闭。连接信息在 ``ANALYTICS_DB_*``。
+    """
+
+    model_config = _group_config("ANALYTICS_")
+
+    enabled: bool = False
+    query_timeout: float = Field(default=10.0, gt=0)
+    max_rows: int = Field(default=1000, ge=1, le=100000)
+    slow_query_ms: int = Field(default=1000, ge=0)
+    pool_size: int = Field(default=5, ge=1)
+    max_overflow: int = Field(default=5, ge=0)
+    # 查询结果热缓存秒数；0 表示不缓存。Redis 未启用时即使大于 0 也不生效。
+    cache_ttl: int = Field(default=60, ge=0, le=86400)
+
+
+class AnalyticsDbSettings(BaseSettings):
+    """只读数据源连接（``ANALYTICS_DB_*``）。
+
+    首个实现走 MySQL 协议（StarRocks 等），与业务主库完全隔离。
+    """
+
+    model_config = _group_config("ANALYTICS_DB_")
+
+    host: str = ""
+    port: int = 9030
+    user: str = ""
+    password: SecretStr = SecretStr("")
+    name: str = ""
+
+    def url(self) -> URL:
+        """构造异步连接地址。
+
+        Returns:
+            ``mysql+aiomysql`` 的连接地址。密码中的特殊字符无需转义。
+        """
+        return URL.create(
+            "mysql+aiomysql",
+            username=self.user or None,
+            password=self.password.get_secret_value() or None,
+            host=self.host or None,
+            port=self.port,
+            database=self.name or None,
+            query={"charset": "utf8mb4"},
+        )
+
+
 class Settings(BaseModel):
     """全部配置的聚合。"""
 
@@ -182,6 +293,14 @@ class Settings(BaseModel):
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
     redis: RedisSettings = Field(default_factory=RedisSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
+    casdoor: CasdoorSettings = Field(default_factory=CasdoorSettings)
+    audit: AuditSettings = Field(default_factory=AuditSettings)
+    scheduler: SchedulerSettings = Field(default_factory=SchedulerSettings)
+    llm: LlmSettings = Field(default_factory=LlmSettings)
+    analytics: AnalyticsSettings = Field(default_factory=AnalyticsSettings)
+    analytics_db: AnalyticsDbSettings = Field(
+        default_factory=AnalyticsDbSettings
+    )
 
     @model_validator(mode="after")
     def _check_prod(self) -> "Settings":

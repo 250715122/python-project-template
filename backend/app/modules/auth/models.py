@@ -43,6 +43,7 @@ class User(BaseModel):
     """
 
     __tablename__ = "sys_user"
+    __audit__ = True
 
     username: Mapped[str] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(100), default="")

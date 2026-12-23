@@ -9,6 +9,7 @@
 
 from collections.abc import Mapping
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import func
@@ -18,10 +19,26 @@ from sqlalchemy.orm.interfaces import LoaderOption
 from sqlalchemy.sql import ColumnElement
 
 from app.db.base import BaseModel
+from app.db.base import DataScopeMixin
 from app.deps import pagination
 
 # 更新时不允许被调用方覆盖的字段。
 _PROTECTED_FIELDS = frozenset({"id", "created_at", "created_by", "is_deleted"})
+
+
+@dataclass(frozen=True)
+class DataScope:
+    """当前请求的数据权限上下文。
+
+    Attributes:
+        user_id: 当前用户 ID。
+        is_admin: 管理员不过滤。
+        skip: 显式跳过数据权限，必须在代码中写明原因。
+    """
+
+    user_id: int
+    is_admin: bool
+    skip: bool = False
 
 
 class BaseRepository[ModelT: BaseModel]:
@@ -35,19 +52,37 @@ class BaseRepository[ModelT: BaseModel]:
     model: type[ModelT]
     sortable: frozenset[str] = frozenset({"id", "created_at", "updated_at"})
 
-    def __init__(self, session: AsyncSession, model: type[ModelT]) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        model: type[ModelT],
+        scope: DataScope | None = None,
+    ) -> None:
         """初始化仓储。
 
         Args:
             session: 请求级会话。
             model: 绑定的模型类。
+            scope: 数据权限；带 ``DataScopeMixin`` 的模型在普通用户下
+                自动按 ``created_by`` 过滤。``None`` 表示调用方自行保证
+                （如系统任务）。
         """
         self.session = session
         self.model = model
+        self.scope = scope
+
+    def _apply_data_scope(self) -> bool:
+        """是否应对当前查询追加数据权限过滤。"""
+        if self.scope is None or self.scope.skip or self.scope.is_admin:
+            return False
+        return issubclass(self.model, DataScopeMixin)
 
     def _base_select(self) -> Any:
-        """基础查询：默认排除已软删除的记录。"""
-        return select(self.model).where(self.model.is_deleted.is_(False))
+        """基础查询：默认排除已软删除的记录，并套用数据权限。"""
+        stmt = select(self.model).where(self.model.is_deleted.is_(False))
+        if self._apply_data_scope() and self.scope is not None:
+            stmt = stmt.where(self.model.created_by == self.scope.user_id)
+        return stmt
 
     async def get(
         self,
@@ -128,6 +163,10 @@ class BaseRepository[ModelT: BaseModel]:
             已 ``flush`` 的新记录（主键已生成）。
         """
         values = dict(data)
+        if self.scope is not None:
+            actor_id = actor_id if actor_id is not None else self.scope.user_id
+            if issubclass(self.model, DataScopeMixin):
+                values["created_by"] = self.scope.user_id
         if actor_id is not None:
             values.setdefault("created_by", actor_id)
             values.setdefault("updated_by", actor_id)

@@ -27,10 +27,12 @@ class SessionData:
     Attributes:
         user_id: 用户 ID。
         csrf_token: CSRF Token，登录时随机生成。
+        idp_hint: Casdoor 登出用的 Token，本地登录为空；不下发给前端。
     """
 
     user_id: int
     csrf_token: str
+    idp_hint: str = ""
 
 
 def new_session_id() -> str:
@@ -47,7 +49,7 @@ class SessionStore(Protocol):
     """会话存储接口。"""
 
     async def create(
-        self, user_id: int, ttl_seconds: int
+        self, user_id: int, ttl_seconds: int, *, idp_hint: str = ""
     ) -> tuple[str, SessionData]:
         """创建会话，返回 ``(session_id, 会话内容)``。"""
         ...
@@ -90,11 +92,13 @@ class MemorySessionStore:
                 del self._by_user[item[1].user_id]
 
     async def create(
-        self, user_id: int, ttl_seconds: int
+        self, user_id: int, ttl_seconds: int, *, idp_hint: str = ""
     ) -> tuple[str, SessionData]:
         """创建会话。"""
         session_id = new_session_id()
-        data = SessionData(user_id=user_id, csrf_token=new_csrf_token())
+        data = SessionData(
+            user_id=user_id, csrf_token=new_csrf_token(), idp_hint=idp_hint
+        )
         self._sessions[session_id] = (time.monotonic() + ttl_seconds, data)
         self._by_user.setdefault(user_id, set()).add(session_id)
         return session_id, data
@@ -133,13 +137,19 @@ class RedisSessionStore:
         return f"{_USER_INDEX_PREFIX}{user_id}"
 
     async def create(
-        self, user_id: int, ttl_seconds: int
+        self, user_id: int, ttl_seconds: int, *, idp_hint: str = ""
     ) -> tuple[str, SessionData]:
         """创建会话，并加入用户索引。"""
         session_id = new_session_id()
-        data = SessionData(user_id=user_id, csrf_token=new_csrf_token())
+        data = SessionData(
+            user_id=user_id, csrf_token=new_csrf_token(), idp_hint=idp_hint
+        )
         payload = json.dumps(
-            {"user_id": data.user_id, "csrf_token": data.csrf_token}
+            {
+                "user_id": data.user_id,
+                "csrf_token": data.csrf_token,
+                "idp_hint": data.idp_hint,
+            }
         )
         index_key = self._index_key(user_id)
         async with self._redis.pipeline(transaction=True) as pipe:
@@ -158,7 +168,9 @@ class RedisSessionStore:
         try:
             obj = json.loads(raw)
             return SessionData(
-                user_id=int(obj["user_id"]), csrf_token=str(obj["csrf_token"])
+                user_id=int(obj["user_id"]),
+                csrf_token=str(obj["csrf_token"]),
+                idp_hint=str(obj.get("idp_hint") or ""),
             )
         except (ValueError, KeyError, TypeError):
             return None

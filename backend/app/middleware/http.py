@@ -48,6 +48,16 @@ class RequestIdMiddleware:
         incoming = Headers(scope=scope).get(context.REQUEST_ID_HEADER)
         request_id = _valid_request_id(incoming) or uuid.uuid4().hex
         token = context.request_id_var.set(request_id)
+        headers = Headers(scope=scope)
+        client = scope.get("client")
+        ip = client[0] if isinstance(client, (list, tuple)) and client else ""
+        ip_token = context.client_ip_var.set(str(ip)[:64])
+        ua_token = context.user_agent_var.set(
+            (headers.get("user-agent") or "")[:300]
+        )
+        actor_token = context.actor_id_var.set(None)
+        name_token = context.actor_name_var.set("")
+        app_token = context.audit_app_var.set(scope.get("app"))
 
         async def send_with_id(message: Message) -> None:
             if message["type"] == "http.response.start":
@@ -59,6 +69,11 @@ class RequestIdMiddleware:
         # 它在本中间件退出之后才生成 500 响应，仍需读取 request_id。
         # 因此异常路径不重置上下文（每个请求在独立任务中，不会串值）。
         await self.app(scope, receive, send_with_id)
+        context.audit_app_var.reset(app_token)
+        context.actor_name_var.reset(name_token)
+        context.actor_id_var.reset(actor_token)
+        context.user_agent_var.reset(ua_token)
+        context.client_ip_var.reset(ip_token)
         context.request_id_var.reset(token)
 
 

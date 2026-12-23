@@ -17,6 +17,24 @@ install:
 dev:
     cd {{backend}}; uv run uvicorn app.main:create_app --factory --reload --port 8000
 
+# 安装前端依赖
+frontend-install:
+    cd frontend; npm install
+
+# 启动前端开发服务
+frontend:
+    cd frontend; npm run dev
+
+# 前端类型检查与 ESLint
+frontend-lint:
+    cd frontend; npm run lint
+    cd frontend; npx vue-tsc -b
+
+# 从 OpenAPI 重新生成前端类型
+frontend-openapi:
+    cd backend; uv run python ../scripts/dump_openapi.py ../frontend/.openapi.json
+    cd frontend; npm run gen:api
+
 # 代码检查：ruff + mypy
 lint:
     cd {{backend}}; uv run ruff check .

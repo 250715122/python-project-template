@@ -1,4 +1,7 @@
-# 基于 docs/standards/google-pylintrc。\n# 不写死 output-format 与 load-plugins：CI 用命令行传\n# --output-format=sonarjson --load-plugins=pylint_sonarjson。\n# This Pylint rcfile contains a best-effort configuration to uphold the
+# 基于 docs/standards/google-pylintrc。
+# 不写死 output-format 与 load-plugins：CI 用命令行传
+# --output-format=sonarjson --load-plugins=pylint_sonarjson。
+# This Pylint rcfile contains a best-effort configuration to uphold the
 # best-practices and style described in the Google Python style guide:
 #   https://google.github.io/styleguide/pyguide.html
 #

@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 from fastapi import FastAPI
 import httpx
+from pydantic import SecretStr
 import pytest
 
 from app import capabilities
@@ -21,11 +22,26 @@ def _settings(
     return config_module.Settings(
         app=base.app,
         log=base.log,
-        db=config_module.DatabaseSettings(_env_file=None, enabled=db_enabled),
+        db=config_module.DatabaseSettings(
+            _env_file=None,
+            enabled=db_enabled,
+            host="",
+            user="",
+            name="",
+        ),
         redis=config_module.RedisSettings(
-            _env_file=None, enabled=redis_enabled
+            _env_file=None, enabled=redis_enabled, host=""
         ),
         auth=config_module.AuthSettings(_env_file=None, enabled=False),
+        casdoor=config_module.CasdoorSettings(_env_file=None),
+        scheduler=config_module.SchedulerSettings(
+            _env_file=None, enabled=False
+        ),
+        llm=config_module.LlmSettings(_env_file=None, enabled=False),
+        analytics=config_module.AnalyticsSettings(
+            _env_file=None, enabled=False
+        ),
+        analytics_db=config_module.AnalyticsDbSettings(_env_file=None),
     )
 
 
@@ -42,7 +58,12 @@ async def test_core_only_app_starts_and_is_ready(
         ) as client:
             ready = await client.get("/ready")
     assert ready.status_code == 200
-    assert ready.json()["data"] == {}
+    data = ready.json()["data"]
+    assert data.get("postgres") == "off"
+    assert data.get("redis") == "off"
+    assert data.get("analytics") == "off"
+    assert "ok" not in data.values()
+    assert "down" not in data.values()
 
 
 async def test_disabled_capabilities_create_no_resources(
@@ -53,6 +74,9 @@ async def test_disabled_capabilities_create_no_resources(
         assert not hasattr(app.state, "db_engine")
         assert not hasattr(app.state, "db_session_factory")
         assert not hasattr(app.state, "redis")
+        assert not hasattr(app.state, "cache")
+        assert not hasattr(app.state, "analytics_engine")
+        assert not hasattr(app.state, "analytics_repo")
 
 
 # ------------------------------------------------- 启用但配置不全
@@ -75,6 +99,46 @@ def test_create_app_fails_fast_not_at_first_request() -> None:
     """缺配置在创建应用时就失败，不会拖到 lifespan 或请求时。"""
     with pytest.raises(capability.CapabilityConfigError):
         create_app(_settings(db_enabled=True))
+
+
+def test_enabled_llm_without_config_fails() -> None:
+    settings = make_settings()
+    settings.db.enabled = True
+    settings.db.host = "127.0.0.1"
+    settings.db.user = "u"
+    settings.db.name = "n"
+    settings.auth.enabled = True
+    settings.auth.session_backend = "memory"
+    settings.llm.enabled = True
+    settings.llm.base_url = ""
+    settings.llm.api_key = SecretStr("")
+    with pytest.raises(capability.CapabilityConfigError, match="LLM_BASE_URL"):
+        capabilities.build_capabilities(settings)
+
+
+def test_disabled_llm_does_not_require_config() -> None:
+    registry = capabilities.build_capabilities(_settings())
+    assert not registry.is_enabled(capabilities.LLM)
+
+
+def test_enabled_analytics_without_config_fails() -> None:
+    settings = make_settings()
+    settings.analytics.enabled = True
+    with pytest.raises(capability.CapabilityConfigError) as exc:
+        capabilities.build_capabilities(settings)
+    message = str(exc.value)
+    assert "ANALYTICS_DB_HOST" in message
+    assert "ANALYTICS_ENABLED=false" in message
+
+
+def test_disabled_analytics_does_not_require_config() -> None:
+    registry = capabilities.build_capabilities(_settings())
+    assert not registry.is_enabled(capabilities.ANALYTICS)
+
+
+def test_analytics_routes_unmounted_when_disabled() -> None:
+    app = create_app(make_settings())
+    assert "/api/analytics/status" not in app.openapi()["paths"]
 
 
 def test_only_enabled_capabilities_are_validated() -> None:
@@ -160,5 +224,5 @@ async def test_ready_only_probes_enabled(
         transport=transport, base_url="http://test"
     ) as client:
         resp = await client.get("/ready")
-    assert resp.json()["data"] == {"on": "ok"}
+    assert resp.json()["data"] == {"on": "ok", "off": "off"}
     assert probed == ["on"]

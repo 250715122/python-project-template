@@ -35,11 +35,14 @@ def test_db_test_name_must_contain_test(
     assert settings.test_name == "app_test"
 
 
-def test_redis_test_db_must_differ(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("REDIS_DB", "3")
-    monkeypatch.setenv("REDIS_TEST_DB", "3")
-    with pytest.raises(ValidationError):
-        config_module.RedisSettings(_env_file=None)
+def test_redis_test_db_may_match_runtime_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("REDIS_DB", "15")
+    monkeypatch.setenv("REDIS_TEST_DB", "15")
+    settings = config_module.RedisSettings(_env_file=None)
+    assert settings.db == 15
+    assert settings.test_db == 15
 
 
 def test_prod_requires_long_secret_key() -> None:

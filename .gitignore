@@ -16,6 +16,7 @@ htmlcov/
 # Node
 node_modules/
 dist/
+frontend/.openapi.json
 
 # 日志与本地产物
 logs/
@@ -24,3 +25,7 @@ logs/
 # 操作系统 / 编辑器
 .DS_Store
 Thumbs.db
+
+# ByteRover — .brv/context-tree/ contains a nested .git managed by brv vc.
+# Without these entries, `git add .` fails with "does not have a commit checked out".
+.brv/

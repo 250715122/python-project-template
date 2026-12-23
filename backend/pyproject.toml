@@ -17,6 +17,9 @@ dependencies = [
     "apscheduler>=3.10,<4",
     "authlib>=1.3",
     "httpx>=0.28",
+    # openai 3.x 的 AsyncOpenAI.http_client 要求 httpx2.AsyncClient。
+    "httpx2>=2.18",
+    "joserfc>=1.3",
     "argon2-cffi>=23.1",
     "cryptography>=43",
     "openai>=1.57",
@@ -71,6 +74,7 @@ ignore = [
     "D415",     # 中文句号不被识别，见 docs/standards/project-conventions.md 4
     "D203",     # 与 D211 互斥，采用 google 约定
     "PLR0913",  # 参数个数由 pylint 配置控制
+    "PLR0917",  # FastAPI 依赖注入会让接口参数变多
     "S101",     # assert 只在 tests 中使用，见下方 per-file-ignores
 ]
 

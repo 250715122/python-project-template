@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI
 import httpx
+from pydantic import SecretStr
 import pytest
 
 from app.core import config as config_module
@@ -32,6 +33,20 @@ def make_settings(
         db=config_module.DatabaseSettings(_env_file=None, enabled=False),
         redis=config_module.RedisSettings(_env_file=None, enabled=False),
         auth=config_module.AuthSettings(_env_file=None, enabled=False),
+        casdoor=config_module.CasdoorSettings(_env_file=None),
+        scheduler=config_module.SchedulerSettings(
+            _env_file=None, enabled=False
+        ),
+        llm=config_module.LlmSettings(
+            _env_file=None,
+            enabled=False,
+            base_url="",
+            api_key=SecretStr(""),
+        ),
+        analytics=config_module.AnalyticsSettings(
+            _env_file=None, enabled=False
+        ),
+        analytics_db=config_module.AnalyticsDbSettings(_env_file=None),
     )
 
 
